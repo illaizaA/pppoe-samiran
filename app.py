@@ -14,7 +14,8 @@ from urllib.parse import urlencode
 from uuid import uuid4
 from merge_pppoe import main as merge_pppoe_automatically
 from pathlib import Path
-from live_snapshot import plan_snapshot, freshness
+from live_snapshot import plan_snapshot, freshness, utc
+from candi_push import CandiBatch, combine, authorized
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY", "development-only-change-this-key")
@@ -859,18 +860,30 @@ def _router_heartbeat_monitor():
             app.logger.exception('Pemeriksaan heartbeat MikroTik gagal')
 
 
-def apply_routeros_snapshot(payload):
+def apply_routeros_snapshot(payload, *, add_candi=False):
     if not MIKROTIK_API_TOKEN:
         return jsonify(message='Konfigurasikan MIKROTIK_API_TOKEN sebelum sinkronisasi.'), 503
     try:
-        plan = plan_snapshot(payload, load_data())
+        customers = load_data()
+        if add_candi:
+            known = {str(c.get('user') or '').strip().casefold() for c in customers}
+            for row in payload['pppoe']:
+                name = row['user']
+                if name.casefold() not in known and not name.casefold().startswith(BLACKLIST_PREFIXES):
+                    customers.append(dict(user=name, id=name, id_pelanggan=name,
+                                          router='CANDIPETAK', source_router_key='candipetak'))
+                    known.add(name.casefold())
+        plan = plan_snapshot(payload, customers)
+        health = _read_json(ROUTER_HEALTH_FILE, {})
+        last_success = health.get(payload['router_key'], {}).get('last_success')
+        if last_success and utc(payload['collected_at']) <= utc(last_success):
+            raise ValueError('Snapshot lebih lama/sama dengan data terakhir; tarik ulang router.')
     except ValueError as error:
         return jsonify(message=str(error)), 400
     stamp = payload['collected_at']
-    # Both files retain all imported customers; no auto-create for unknown router usernames.
+    # Only the dedicated Candi upload can register new customers.
     _atomic_write_json(PPPOES_TEMP_FILE, plan['customers'])
     _atomic_write_json(USER_PPPOES_FILE, plan['customers'])
-    health = _read_json(ROUTER_HEALTH_FILE, {})
     health[payload['router_key']] = {
         'status': 'FRESH', 'last_success': stamp, 'last_attempt': stamp,
         'router_identity': payload['router_identity'], 'report': plan['report']}
@@ -898,9 +911,59 @@ def apply_routeros_snapshot(payload):
     return jsonify(status='success', report=plan['report'])
 
 
+_candi = CandiBatch()
+_uploads = {'secrets': CandiBatch(), 'active': CandiBatch()}
+
+
+@app.post('/api/sync-user')
+def sync_user():
+    if not authorized(request.headers.get('X-Candi-Token')):
+        return _unauthorized()
+    if not MIKROTIK_API_TOKEN:
+        return jsonify(message='MIKROTIK_API_TOKEN belum diatur'), 503
+    with DATA_LOCK:
+        try:
+            body = request.get_json(silent=True)
+            kind = body.get('kind') if isinstance(body, dict) else None
+            update = request.path == '/api/update-pppoe'
+            if kind is None:
+                snapshot = _candi.receive(body, update)
+            else:
+                if kind != ('active' if update else 'secrets'):
+                    raise ValueError('Jenis kiriman salah')
+                snapshot = _uploads[kind].receive(body, body.get('snapshot_complete') is True)
+                if snapshot:
+                    rows = snapshot['pppoe']
+                    names = [r['user'] for r in rows]
+                    if (len(set(names)) != len(names) or any(n.strip() != n for n in names)
+                            or any(r['status'] != ('ONLINE' if update else 'OFFLINE') for r in rows)):
+                        raise ValueError('Nama atau status tidak valid')
+                    path = DATA_DIR / 'candipetak_accounts.json'
+                    inventory = _read_json(path, {})
+                    if not update:
+                        if inventory and utc(inventory['collected_at']) >= utc(snapshot['collected_at']):
+                            raise ValueError('Daftar akun lama atau duplikat')
+                        _atomic_write_json(path, dict(users=names, router_identity=snapshot['router_identity'],
+                                                      collected_at=snapshot['collected_at']))
+                        return jsonify(status='success', accounts=len(names))
+                    snapshot = combine(snapshot, inventory)
+        except ValueError as error:
+            return jsonify(message=str(error)), 400
+        if snapshot is None:
+            return jsonify(status='staged')
+        return apply_routeros_snapshot(snapshot, add_candi=True)
+
+
 @app.route('/api/update-pppoe', methods=['POST'])
 def update_pppoe():
     global global_history_buffer
+    if 'X-Candi-Token' in request.headers:
+        return sync_user()
+    # Never hand a Candi batch to the legacy handler if a proxy strips the token.
+    if request.is_json:
+        incoming = request.get_json(silent=True)
+        if isinstance(incoming, dict) and incoming.get('kind') in ('secrets', 'active'):
+            return _unauthorized()
     if not _api_authorized():
         return _unauthorized()
 

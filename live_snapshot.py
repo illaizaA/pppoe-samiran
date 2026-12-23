@@ -13,7 +13,7 @@ def utc(value):
 
 def plan_snapshot(snapshot, current, now=None):
     now = now or datetime.now(timezone.utc)
-    if not isinstance(snapshot, dict) or snapshot.get('source') != 'routeros_api':
+    if not isinstance(snapshot, dict) or snapshot.get('source') not in ('routeros_api', 'routeros_push'):
         raise ValueError('Sumber snapshot tidak valid.')
     if snapshot.get('snapshot_type') != 'pppoe_accounts' or snapshot.get('snapshot_complete') is not True:
         raise ValueError('Hanya snapshot akun/sesi lengkap yang boleh diterapkan.')
@@ -59,6 +59,12 @@ def plan_snapshot(snapshot, current, now=None):
             continue
         index = candidates[0]
         previous = customers[index]
+        # Do not claim unassigned subscribers of another area during Candi onboarding.
+        if (source == 'candipetak' and snapshot['source'] == 'routeros_push'
+                and not previous.get('source_router_key')
+                and 'candipetak' not in ''.join(str(previous.get('router', '')).casefold().split())):
+            conflicts.append(live['user'])
+            continue
         if previous.get('source_router_key') not in (None, '', source):
             conflicts.append(live['user'])
             continue

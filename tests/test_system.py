@@ -19,6 +19,8 @@ class MonitoringSystemTest(unittest.TestCase):
         project_root = Path(__file__).resolve().parents[1]
         sys.path.insert(0, str(project_root))
         import app as app_module
+        if app_module.ROOT_DIR.resolve() != Path(cls.temp_dir.name).resolve():
+            raise RuntimeError("Pengujian dibatalkan karena direktori data tidak terisolasi.")
 
         cls.module = app_module
         cls.client = app_module.app.test_client()
@@ -233,6 +235,9 @@ class MonitoringSystemTest(unittest.TestCase):
             stale = next(r for r in self.client.get('/api/pppoes').get_json() if r['user'] == 'kediri-ayu')
             self.assertEqual(stale['status'], 'ONLINE')
             self.assertEqual(stale['data_quality'], 'STALE')
+            empty = dict(payload, pppoe=[])
+            self.assertEqual(self.client.post('/api/update-pppoe', json=empty, headers=headers).status_code, 400)
+            self.assertEqual(self.client.get('/api/router-health').get_json()['routers']['samiran']['status'], 'STALE')
 
     def test_08_dashboard_realtime_dataset_index_is_valid(self):
         template = (Path(__file__).resolve().parents[1] / "templates" / "dashboard.html").read_text(encoding="utf-8")
