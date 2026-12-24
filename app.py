@@ -960,6 +960,7 @@ def sync_user():
                         return jsonify(status='success', accounts=len(names))
                     snapshot = combine(snapshot, inventory)
         except ValueError as error:
+            print(f"[CANDI 400] {request.path} -> {error}", flush=True)
             return jsonify(message=str(error)), 400
         if snapshot is None:
             return jsonify(status='staged')
