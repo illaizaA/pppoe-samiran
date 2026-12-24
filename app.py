@@ -430,9 +430,19 @@ def import_customers():
 
 @app.route('/notifications')
 def notifications():
-    notifications_list = load_notifications()
-    notifications_list.sort(key=lambda x: x['timestamp'], reverse=True)
-    return render_template('notifications.html', notifications=notifications_list)
+    rows = load_notifications()
+    category = request.args.get('filter', 'all')
+    if category == 'unread':
+        rows = [r for r in rows if not r.get('read')]
+    elif category in ('info', 'success', 'warning', 'error'):
+        rows = [r for r in rows if r.get('type') == category]
+    else:
+        category = 'all'
+    rows.sort(key=lambda r: r.get('timestamp', ''), reverse=True)
+    pages = max(1, (len(rows) + 49) // 50)
+    page = min(pages, max(1, request.args.get('page', 1, type=int)))
+    return render_template('notifications.html', notifications=rows[(page-1)*50:page*50],
+                           category=category, page=page, pages=pages)
 
 @app.route('/api/notifications', methods=['GET', 'POST'])
 def api_notifications():
@@ -441,6 +451,8 @@ def api_notifications():
         add_notification(data.get('message', ''), data.get('type', 'info'), None, None, timestamp=data.get('timestamp'))
         return jsonify({"success": True})
     notifications_list = load_notifications()
+    if request.args.get('summary') == '1':
+        return jsonify(unread=sum(not r.get('read') for r in notifications_list))
     notifications_list.sort(key=lambda x: x['timestamp'], reverse=True)
     return jsonify(notifications_list)
 

@@ -961,10 +961,10 @@
       });
 
       function loadNotificationCount() {
-        fetch("/api/notifications")
+        fetch("/api/notifications?summary=1")
           .then((response) => response.json())
           .then((data) => {
-            const unreadCount = data.filter((n) => !n.read).length;
+            const unreadCount = data.unread;
             const badge = document.getElementById("notification-badge");
 
             if (unreadCount > 0) {
