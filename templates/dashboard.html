@@ -178,7 +178,7 @@
       .chart-canvas-container {
         position: relative;
         height: 350px;
-        width: 100%;
+        min-width: 900px;
       }
 
       .chart-title-fixed {
@@ -619,15 +619,19 @@
           });
         }
         const chart = userHistoryLineChart;
+        const canvasContainer = document.querySelector(".chart-canvas-container");
+        canvasContainer.style.width = Math.max(900, rows.length * 54) + "px";
         chart.data.labels = [];
         chart.data.datasets[0].data = [];
-        chart.data.datasets[0].pointRadius = rows.length > 50 ? 1 : 3;
+        chart.data.datasets[0].pointRadius = rows.length > 50 ? 2 : 3;
         for (const row of rows) {
           const pppoeData = Number(row.pppoe_users);
           chart.data.labels.push(formatTimestamp(row.timestamp));
           chart.data.datasets[0].data.push(pppoeData);
         }
         chart.update("none");
+        const wrapper = document.querySelector(".chart-wrapper");
+        requestAnimationFrame(() => { wrapper.scrollLeft = wrapper.scrollWidth; });
       }
 
       async function loadHistory(pages = historyPages) {
