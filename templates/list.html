@@ -813,12 +813,12 @@
           (row) => {
             const userCell = row.querySelector("td:nth-child(3)");
             const locationCell = row.querySelector("td:nth-child(4)");
-            const statusCell = row.querySelector("td:nth-child(7)");
-            if (!userCell || !statusCell) return false;
+            const statusBadge = row.querySelector(".status-badge");
+            if (!userCell || !statusBadge) return false;
 
             const username = userCell.textContent.trim().toLowerCase();
             const location = locationCell ? locationCell.textContent.trim().toLowerCase() : "";
-            const statusText = statusCell.textContent.trim().toUpperCase();
+            const statusText = statusBadge.textContent.trim().toUpperCase();
             const rowRouter = (row.dataset.router || "").toLowerCase();
 
             const statusMatch =
