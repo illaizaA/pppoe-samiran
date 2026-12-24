@@ -529,10 +529,35 @@
       let userHistoryChartInstance;
       let monthlyChartInstance;
       let ratioUsersChartInstance;
+      let userSessionTable;
 
       $(document).ready(function () {
-        $("#userSessionTable").DataTable({ order: [[0, "desc"]] });
+        userSessionTable = $("#userSessionTable").DataTable({ order: [[0, "desc"]] });
+        loadUserSessionLogs();
       });
+
+      async function loadUserSessionLogs() {
+        try {
+          const response = await fetch("/api/analytics-data");
+          if (!response.ok) throw new Error("Gagal mengambil riwayat snapshot");
+          const data = await response.json();
+          const snapshots = Array.isArray(data.raw_logs) ? data.raw_logs : [];
+          userSessionTable.clear();
+          snapshots.slice(-100).reverse().forEach((snapshot) => {
+            const users = Array.isArray(snapshot.pppoe) ? snapshot.pppoe : [];
+            users.forEach((user) => userSessionTable.row.add([
+              snapshot.timestamp ? new Date(snapshot.timestamp).toLocaleString("id-ID") : "-",
+              user.user || user.username || "-",
+              user.ip || user.address || "-",
+              user.uptime || "-",
+              user.status || "-",
+            ]));
+          });
+          userSessionTable.draw();
+        } catch (error) {
+          console.error("Gagal memuat riwayat snapshot:", error);
+        }
+      }
 
       async function exportStatisticToExcel() {
         try {
@@ -564,18 +589,12 @@
       async function exportLogToExcel() {
         try {
           const request = await fetch("/api/analytics-data");
+          if (!request.ok) throw new Error("Gagal mengambil riwayat snapshot");
           const response = await request.json();
-          const logs = response.raw_logs;
+          const logs = Array.isArray(response.raw_logs) ? response.raw_logs.slice(-100) : [];
 
           let excelRows = [
-            [
-              "Waktu",
-              "Nama User PPPoE",
-              "IP Address",
-              "MAC Address",
-              "Uptime",
-              "Status Jaringan",
-            ],
+            ["Waktu", "Nama User PPPoE", "IP Address", "Uptime Realtime", "Status Jaringan"],
           ];
 
           let allLogs = [];
@@ -584,11 +603,10 @@
             const logTime = log.timestamp
               ? new Date(log.timestamp).toLocaleString("id-ID")
               : "-";
-            const pppoes = log.pppoe;
+            const pppoes = Array.isArray(log.pppoe) ? log.pppoe : [];
             const pppoeLogs = pppoes.map((pppoe) => {
               return {
                 timestamp: logTime,
-                mac: pppoe.mac || "-",
                 user: pppoe.user || "-",
                 ip: pppoe.ip || "-",
                 uptime: pppoe.uptime || "-",
@@ -603,7 +621,6 @@
               row.timestamp,
               row.user,
               row.ip,
-              row.mac,
               row.uptime,
               row.status,
             ]);
@@ -615,7 +632,6 @@
             { wch: 30 },
             { wch: 28 },
             { wch: 20 },
-            { wch: 18 },
             { wch: 12 },
             { wch: 15 },
           ];
@@ -938,7 +954,7 @@
               // Angka besar tetap menunjukkan jumlah user ONLINE realtime.
               $("#realtimeCount").text(onlineCount);
               $("#realtimeSplit").html(
-                `Online: <b class="text-success">${onlineCount}</b> | Offline: <b class="text-danger">${offlineCount}</b>`,
+                `Online: <b style="color:#86efac;font-weight:800;text-shadow:0 1px 3px rgba(0,0,0,.75)">${onlineCount}</b> | Offline: <b style="color:#fca5a5;font-weight:800;text-shadow:0 1px 3px rgba(0,0,0,.75)">${offlineCount}</b>`,
               );
               $(".stat-item:nth-child(4) .stat-label").html(
                 `Total PPPoE: <b>${totalCount}</b>`,
