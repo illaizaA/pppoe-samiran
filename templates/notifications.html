@@ -129,7 +129,41 @@
             box-shadow: 0 6px 14px rgba(231, 76, 60, 0.2);
         }
 
-        .filter-buttons {
+        .notification-pagination {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 14px;
+            margin: 22px auto 8px;
+        }
+        .notification-page-link {
+            display: inline-flex;
+            width: 36px;
+            height: 36px;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #dbe4f0;
+            border-radius: 10px;
+            color: #475569;
+            background: #fff;
+            text-decoration: none;
+            transition: background .15s, border-color .15s;
+        }
+        .notification-page-link:hover {
+            color: #1d4ed8;
+            border-color: #93c5fd;
+            background: #eff6ff;
+        }
+        .notification-page-count {
+            color: #64748b;
+            font-size: .88rem;
+            font-weight: 600;
+            min-width: 58px;
+            text-align: center;
+        }
+        .notification-page-count span { color: #cbd5e1; padding: 0 3px; }
+
+         .filter-buttons {
             display: flex;
             gap: 10px;
             flex-wrap: wrap;
@@ -417,11 +451,6 @@
             <span id="clearAllStatus" style="margin-left: 10px; font-size: 0.9em; color: #64748b; display: none;"></span>
         </div>
 
-        <nav id="notify-pages" class="d-flex justify-content-center align-items-center gap-3 mb-3">
-            {% if page > 1 %}<a href="{{ url_for('notifications', page=page-1, filter=category) }}">Lebih baru</a>{% endif %}
-            <span>Halaman {{ page }} dari {{ pages }}</span>
-            {% if page < pages %}<a href="{{ url_for('notifications', page=page+1, filter=category) }}">Lebih lama</a>{% endif %}
-        </nav>
         <div id="notifications-container">
             {% if notifications %}
                 {% for notification in notifications %}
@@ -480,6 +509,13 @@
                 </div>
             {% endif %}
         </div>
+        {% if pages > 1 %}
+        <nav id="notify-pages" class="notification-pagination" aria-label="Navigasi notifikasi">
+            {% if page > 1 %}<a class="notification-page-link" aria-label="Halaman lebih baru" href="{{ url_for('notifications', page=page-1, filter=category) }}"><i class="fas fa-chevron-left"></i></a>{% endif %}
+            <span class="notification-page-count">{{ page }} <span>/</span> {{ pages }}</span>
+            {% if page < pages %}<a class="notification-page-link" aria-label="Halaman lebih lama" href="{{ url_for('notifications', page=page+1, filter=category) }}"><i class="fas fa-chevron-right"></i></a>{% endif %}
+        </nav>
+        {% endif %}
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>
