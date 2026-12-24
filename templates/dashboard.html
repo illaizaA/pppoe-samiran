@@ -167,7 +167,7 @@
         padding: 1.5rem;
         box-shadow: 0 5px 15px rgba(0, 0, 0, 0.1);
         position: relative;
-        padding-top: 5rem;
+        min-width: 0;
       }
 
       .chart-wrapper {
@@ -178,11 +178,11 @@
       .chart-canvas-container {
         position: relative;
         height: 350px;
-        min-width: 600px;
+        width: 100%;
       }
 
       .chart-title-fixed {
-        position: absolute;
+        position: static;
         top: 1rem;
         left: 0;
         right: 0;
@@ -424,6 +424,12 @@
               >
             </h2>
           </div>
+          <div class="d-flex flex-wrap gap-2 align-items-center justify-content-center mb-2">
+            <button id="older" class="btn btn-outline-secondary btn-sm" disabled>Lebih lama</button>
+            <button id="newer" class="btn btn-outline-secondary btn-sm" disabled>Lebih baru</button>
+            <button id="latest" class="btn btn-outline-primary btn-sm" disabled>Terbaru</button>
+          </div>
+          <div id="history-status" role="status" class="text-center small text-secondary mb-2">Memuat riwayat...</div>
           <div class="chart-wrapper">
             <div class="chart-canvas-container">
               <canvas id="userHistoryChart"></canvas>
@@ -576,30 +582,6 @@
           .catch((err) => console.error("Gagal memuat statistik PPPoE:", err));
       }
 
-      function updateChartScale(chart) {
-        const dataset0 = chart.data.datasets[0]?.data || [];
-        const dataset1 = chart.data.datasets[1]?.data || [];
-        const combinedData = [...dataset0, ...dataset1];
-
-        if (combinedData.length < 2) {
-          chart.options.scales.y.min = 0;
-          chart.options.scales.y.max = undefined;
-          return;
-        }
-        const minValue = Math.min(...combinedData);
-        const maxValue = Math.max(...combinedData);
-        const range = maxValue - minValue;
-        let padding = range * 0.1;
-        if (padding === 0) {
-          padding = 5;
-        }
-        chart.options.scales.y.min = Math.max(
-          0,
-          Math.floor(minValue - padding),
-        );
-        chart.options.scales.y.max = Math.ceil(maxValue + padding);
-      }
-
       function formatTimestamp(isoString) {
         if (!isoString) return "";
         const date = new Date(isoString);
@@ -610,150 +592,85 @@
         return `${day}/${month} ${hours}:${minutes}`;
       }
 
-      function addNewDataPoint() {
-        fetch("/api/history")
-          .then((res) => res.json())
-          .then((data) => {
-            if (data.length > 0 && userHistoryLineChart) {
-              const latestRecord = data[data.length - 1];
-              const chart = userHistoryLineChart;
-              const newLabel = formatTimestamp(latestRecord.timestamp);
-              if (
-                chart.data.labels.length === 0 ||
-                chart.data.labels[chart.data.labels.length - 1] !== newLabel
-              ) {
-                const pppoeCount = latestRecord.pppoe_users || 0;
-                addDataToChart(newLabel, pppoeCount, latestRecord.timestamp);
-              }
-            }
-          })
-          .catch((err) => console.error("Gagal realtime sync:", err));
-      }
+      const historyStatus = document.getElementById("history-status");
+      const historySize = 120;
+      let historyPages = [""];
+      let historyStart = "";
+      let loadingHistory = false;
+      let hasOlder = false;
 
-      function addDataToChart(label, pppoeData, fullTimestamp) {
-        const chart = userHistoryLineChart;
-        if (label !== null) {
-          chart.data.labels.push(label);
-          chart.data.datasets[0].data.push(pppoeData);
-          chart.config.options.fullTimestamps.push(fullTimestamp);
-        }
-        updateChartScale(chart);
-        const dataCount = chart.data.labels.length;
-        const minVisibleData = 12;
-        if (dataCount > minVisibleData) {
-          const canvasContainer = document.querySelector(
-            ".chart-canvas-container",
-          );
-          canvasContainer.style.width = `${600 + (dataCount - minVisibleData) * 50}px`;
-        }
-        chart.update();
-        const chartWrapper = document.querySelector(".chart-wrapper");
-        chartWrapper.scrollLeft = chartWrapper.scrollWidth;
-      }
-
-      function initializeChart(initialData) {
-        const labels = initialData.map((d) => formatTimestamp(d.timestamp));
-        const pppoeData = initialData.map((d) => d.pppoe_users || 0);
-        const fullTimestamps = initialData.map((d) => d.timestamp);
-
-        const verticalDayBands = {
-          id: "verticalDayBands",
-          beforeDraw(chart) {
-            const {
-              ctx,
-              chartArea: { top, bottom },
-              scales: { x },
-            } = chart;
-            const timestamps = chart.config.options.fullTimestamps;
-            if (!timestamps || timestamps.length === 0) return;
-
-            const dayColors = [
-              "rgba(236, 240, 241, 0.2)",
-              "rgba(255, 255, 255, 0.2)",
-            ];
-
-            let lastDate = null;
-            let colorIndex = 0;
-
-            x.ticks.forEach((tick, index) => {
-              if (index === 0) {
-                lastDate = new Date(timestamps[index]).toDateString();
-                return;
-              }
-
-              const currentDate = new Date(timestamps[index]).toDateString();
-              if (currentDate !== lastDate) {
-                colorIndex = (colorIndex + 1) % dayColors.length;
-              }
-
-              const xStart = x.getPixelForTick(index - 1);
-              const xEnd = x.getPixelForTick(index);
-              const width = xEnd - xStart;
-
-              ctx.save();
-              ctx.fillStyle = dayColors[colorIndex];
-              ctx.fillRect(xStart, top, width, bottom - top);
-              ctx.restore();
-
-              lastDate = currentDate;
-            });
-          },
-        };
-
-        if (userHistoryLineChart) userHistoryLineChart.destroy();
-
-        const ctx = document
-          .getElementById("userHistoryChart")
-          .getContext("2d");
-        userHistoryLineChart = new Chart(ctx, {
-          type: "line",
-          data: {
-            labels: labels,
-            datasets: [
-              {
-                label: "User PPPoE Aktif",
-                data: pppoeData,
-                backgroundColor: "#E5CB9030",
-                borderColor: "#F7D87F",
-                borderWidth: 2,
-                fill: true,
-                tension: 0.1,
-                pointRadius: 3,
-                pointBackgroundColor: "#F7D87F",
+      function renderHistory(rows) {
+        if (typeof Chart === "undefined") throw Error("Chart.js belum tersedia");
+        if (!userHistoryLineChart) {
+          userHistoryLineChart = new Chart(document.getElementById("userHistoryChart"), {
+            type: "line",
+            data: { labels: [], datasets: [{
+              label: "User PPPoE Aktif", data: [], borderColor: "#087da1",
+              backgroundColor: "rgba(8,125,161,.10)", borderWidth: 2, fill: true,
+            }] },
+            options: {
+              responsive: true, maintainAspectRatio: false, animation: false,
+              interaction: { mode: "index", intersect: false },
+              scales: {
+                x: { ticks: { autoSkip: true, maxTicksLimit: 9, maxRotation: 0 } },
+                y: { ticks: { precision: 0 }, title: {display: true, text: "Jumlah User"} },
               },
-            ],
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            fullTimestamps: fullTimestamps,
-            scales: {
-              y: { title: { display: true, text: "Jumlah User" } },
             },
-            plugins: {
-              title: { display: false },
-              legend: { display: true, position: "top" },
-            },
-          },
-          plugins: [verticalDayBands],
-        });
+          });
+        }
+        const chart = userHistoryLineChart;
+        chart.data.labels = [];
+        chart.data.datasets[0].data = [];
+        chart.data.datasets[0].pointRadius = rows.length > 50 ? 1 : 3;
+        for (const row of rows) {
+          const pppoeData = Number(row.pppoe_users);
+          chart.data.labels.push(formatTimestamp(row.timestamp));
+          chart.data.datasets[0].data.push(pppoeData);
+        }
+        chart.update("none");
+      }
 
-        updateChartScale(userHistoryLineChart);
-        userHistoryLineChart.update();
-        addDataToChart(null, null, null, null);
+      async function loadHistory(pages = historyPages) {
+        if (loadingHistory) return;
+        loadingHistory = true;
+        try {
+          const params = new URLSearchParams({limit: historySize + 1});
+          if (pages.length > 1) params.set("before", pages[pages.length - 1]);
+          const response = await fetch("/api/history?" + params, {cache: "no-store"});
+          if (!response.ok) throw Error("HTTP " + response.status);
+          const data = await response.json();
+          if (!Array.isArray(data)) throw Error("Format riwayat tidak valid");
+          const rows = data.slice(-historySize).filter(r => r && Number.isFinite(Date.parse(r.timestamp))
+            && r.pppoe_users != null && Number.isFinite(Number(r.pppoe_users)));
+          if (rows.length) renderHistory(rows);
+          else if (userHistoryLineChart) userHistoryLineChart.clear();
+          historyPages = pages;
+          hasOlder = rows.length > 0 && data.length > historySize;
+          historyStart = rows[0]?.timestamp;
+          const last = rows[rows.length - 1];
+          historyStatus.textContent = last
+            ? formatTimestamp(historyStart) + " - " + formatTimestamp(last.timestamp) + " | " + last.pppoe_users + " aktif di akhir periode"
+            : "Belum ada riwayat pada periode ini.";
+        } catch (err) {
+          historyStatus.textContent = "Gagal memuat grafik. " + err.message;
+        } finally {
+          loadingHistory = false;
+          document.getElementById("older").disabled = !hasOlder;
+          document.getElementById("newer").disabled = historyPages.length === 1;
+          document.getElementById("latest").disabled = historyPages.length === 1;
+        }
       }
 
       document.addEventListener("DOMContentLoaded", function () {
+        document.getElementById("older").onclick = () => loadHistory([...historyPages, historyStart]);
+        document.getElementById("newer").onclick = () => loadHistory(historyPages.slice(0, -1));
+        document.getElementById("latest").onclick = () => loadHistory([""]);
         loadStats();
-        fetch("/api/history")
-          .then((res) => res.json())
-          .then((historyData) => {
-            initializeChart(historyData || []);
-          })
-          .catch((err) => console.error("Gagal load history data:", err));
-
+        loadHistory();
         setInterval(loadStats, 30000);
-        setInterval(addNewDataPoint, 20000);
+        setInterval(() => {
+          if (!document.hidden && historyPages.length === 1) loadHistory();
+        }, 20000);
       });
 
       function showActiveUsers() {
@@ -782,7 +699,10 @@
                 '<tr><td colspan="4" class="text-center">Tidak ada user PPPoE aktif.</td></tr>';
             } else {
               activeUsers.forEach((user, index) => {
-                pppoeBody.innerHTML += `<tr><td>${index + 1}</td><td>${user.user || "-"}</td><td>${user.ip || "-"}</td><td>${user.mac || "-"}</td></tr>`;
+                const tr = pppoeBody.insertRow();
+                for (const value of [index + 1, user.user, user.ip, user.mac]) {
+                  tr.insertCell().textContent = value || "-";
+                }
               });
             }
           })

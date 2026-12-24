@@ -1161,7 +1161,16 @@ def get_history():
     if os.path.exists(HISTORY_FILE):
         try:
             with open(HISTORY_FILE, "r") as file:
-                return jsonify(json.load(file)), 200
+                rows = json.load(file)
+            limit = request.args.get('limit', type=int)
+            if limit is not None and isinstance(rows, list):
+                before = request.args.get('before')
+                if before:
+                    end = next((i for i, row in enumerate(rows)
+                                if isinstance(row, dict) and row.get('timestamp') == before), 0)
+                    rows = rows[:end]
+                rows = rows[-max(1, min(10000, limit)):]
+            return jsonify(rows), 200
         except Exception:
             return jsonify([]), 500
     return jsonify([]), 200
